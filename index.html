@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job Hunt – Shakeel Abdulla</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2433;--mute:#6b7385;--line:#e3e6ec;--acc:#1f5eff;--good:#14804a;--warn:#b25e00;--bad:#c0262d;--chip:#eef2ff}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#111827;color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;font-weight:650}header .sp{flex:1}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav a{color:#cbd2e1;text-decoration:none;padding:6px 10px;border-radius:6px}nav a.on,nav a:hover{background:#273248;color:#fff}
+main{max-width:1200px;margin:0 auto;padding:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}.kpi b{display:block;font-size:24px}.kpi span{color:var(--mute);font-size:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--mute);font-weight:600;position:sticky;top:0;background:#fafbfc}
+.tbl{max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+button,.btn{background:var(--acc);color:#fff;border:0;border-radius:7px;padding:7px 12px;font-size:13px;cursor:pointer;text-decoration:none;display:inline-block}
+button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}button.sm{padding:3px 8px;font-size:12px}button:disabled{opacity:.5}
+input,select,textarea{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff}textarea{width:100%;min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.chip{background:var(--chip);border-radius:20px;padding:1px 8px;font-size:12px;white-space:nowrap}
+.s-hi{color:var(--good);font-weight:700}.s-mid{color:var(--warn);font-weight:700}.s-lo{color:var(--bad)}
+.mute{color:var(--mute)}.small{font-size:12px}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:14px 0 6px}
+.md h1{font-size:18px}.md h2{font-size:15px;margin-top:14px}.md ul{padding-left:20px}
+#toast{position:fixed;bottom:18px;right:18px;background:#111827;color:#fff;padding:10px 14px;border-radius:8px;display:none;max-width:420px;z-index:9}
+.login{max-width:380px;margin:10vh auto}.login input{width:100%;margin-bottom:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.grid2{grid-template-columns:1fr}}
+.ok{color:var(--good)}.no{color:var(--bad)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+const SUPABASE_URL = "https://eckcxkjhaxaghxxpmfhn.supabase.co";
+const SUPABASE_KEY = "sb_publishable_fKClr4WQtzUemTbMd3902A_esH4dZNa";
+const OWNER = "shakeel.abdulla@hotmail.com";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const toast = (m, ms = 3500) => { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", ms); };
+const today = () => new Date(Date.now() + 4*3600e3).toISOString().slice(0,10);
+const fmtDate = d => d ? new Date(d).toLocaleDateString("en-GB",{day:"2-digit",month:"short"}) : "";
+const scoreCls = s => s >= 60 ? "s-hi" : s >= 35 ? "s-mid" : "s-lo";
+async function q(p){ const {data,error,count} = await p; if (error){ toast("Error: "+error.message, 6000); throw error;} return count ?? data; }
+async function callFn(name, body = {}){
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, { method:"POST", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${session.access_token}`, apikey: SUPABASE_KEY }, body: JSON.stringify(body) });
+  const j = await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+
+const TABS = [["today","Today"],["jobs","Jobs"],["applications","Applications"],["outreach","HR emails"],["contacts","Contacts"],["companies","Companies"],["history","Daily summaries"],["settings","Settings"]];
+
+async function boot(){
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return loginView();
+  if (session.user.email.toLowerCase() !== OWNER) { await sb.auth.signOut(); return loginView("This dashboard is private."); }
+  shell(); route();
+}
+window.addEventListener("hashchange", () => route());
+
+function loginView(msg = ""){
+  $("#app").innerHTML = `<div class="login card"><h2>Job Hunt – sign in</h2>
+  <p class="mute small">Private dashboard for Shakeel Abdulla.</p>
+  <input id="em" type="email" value="${OWNER}"><input id="pw" type="password" placeholder="Password">
+  <div class="row"><button id="si">Sign in</button><button class="ghost" id="su">First time? Create password</button></div>
+  <button class="ghost sm" id="fp">Forgot password</button><p class="no small">${esc(msg)}</p></div>`;
+  $("#si").onclick = async () => { const {error} = await sb.auth.signInWithPassword({ email: $("#em").value, password: $("#pw").value }); error ? toast(error.message) : boot(); };
+  $("#su").onclick = async () => { const {error} = await sb.auth.signUp({ email: $("#em").value, password: $("#pw").value, options:{ emailRedirectTo: location.origin + location.pathname } }); toast(error ? error.message : "Check your email to confirm, then sign in.", 8000); };
+  $("#fp").onclick = async () => { const {error} = await sb.auth.resetPasswordForEmail($("#em").value, { redirectTo: location.origin + location.pathname }); toast(error ? error.message : "Reset link sent to your email.", 8000); };
+}
+sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") { const p = prompt("New password:"); if (p) sb.auth.updateUser({ password: p }).then(()=>toast("Password updated")); } });
+
+function shell(){
+  $("#app").innerHTML = `<header><h1>Job Hunt · Shakeel Abdulla</h1><nav>${TABS.map(([k,l])=>`<a href="#${k}" data-k="${k}">${l}</a>`).join("")}</nav><span class="sp"></span><button class="ghost sm" id="so">Sign out</button></header><main id="main"></main>`;
+  $("#so").onclick = async () => { await sb.auth.signOut(); loginView(); };
+}
+function route(){
+  if (!$("#main")) return;
+  const k = (location.hash.slice(1).split("?")[0]) || "today";
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.k === k));
+  const v = { today: todayView, jobs, applications, outreach, contacts, companies, history, settings }[k] || todayView;
+  $("#main").innerHTML = `<p class="mute">Loading…</p>`; v().catch(e => $("#main").innerHTML = `<p class="no">${esc(e.message)}</p>`);
+}
+
+// ---------------- TODAY ----------------
+async function todayView(){
+  const d = today();
+  const since = new Date(Date.parse(d+"T00:00:00Z") - 4*3600e3).toISOString();
+  const [newJobs, topJobs, apps, sent, queued, interviews, sum, logs] = await Promise.all([
+    q(sb.from("jobs").select("id",{count:"exact",head:true}).gte("found_at",since)),
+    q(sb.from("jobs").select("*").eq("status","new").gte("score",50).order("score",{ascending:false}).limit(10)),
+    q(sb.from("applications").select("id",{count:"exact",head:true})),
+    q(sb.from("outreach").select("id",{count:"exact",head:true}).eq("status","sent").gte("sent_at",since)),
+    q(sb.from("outreach").select("id",{count:"exact",head:true}).eq("status","queued")),
+    q(sb.from("applications").select("id",{count:"exact",head:true}).ilike("status","%interview%")),
+    q(sb.from("daily_summaries").select("*").order("day",{ascending:false}).limit(1)),
+    q(sb.from("activity_log").select("*").order("at",{ascending:false}).limit(12)),
+  ]);
+  const { data: due } = await sb.from("applications").select("company,role,applied_on,follow_up1,follow_up2,status").in("status",["Applied","Sent"]).or(`follow_up1.lte.${d},follow_up2.lte.${d}`).order("applied_on").limit(15);
+  $("#main").innerHTML = `
+  <div class="kpis">
+    <div class="kpi"><b>${newJobs}</b><span>jobs found today</span></div>
+    <div class="kpi"><b>${topJobs.length}</b><span>strong matches waiting</span></div>
+    <div class="kpi"><b>${sent}/20</b><span>HR emails sent today</span></div>
+    <div class="kpi"><b>${queued}</b><span>emails in queue</span></div>
+    <div class="kpi"><b>${apps}</b><span>applications total</span></div>
+    <div class="kpi"><b>${interviews}</b><span>interviews</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Apply next – best open matches</h2>${jobTable(topJobs, true)}<p><a href="#jobs">All jobs →</a></p></div>
+    <div class="card md"><h2>Latest daily summary</h2>${sum[0] ? marked.parse(sum[0].summary_md||"") : "<p class='mute'>No summary yet – it is written every night at 9 pm.</p>"}</div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Follow-ups due</h2>${(due||[]).length ? `<table>${due.map(a=>`<tr><td>${esc(a.company)}</td><td>${esc(a.role)}</td><td class="small mute">applied ${fmtDate(a.applied_on)}</td></tr>`).join("")}</table>` : "<p class='mute'>Nothing due.</p>"}</div>
+    <div class="card"><h2>Run now</h2><div class="row">
+      <button data-run="fetch-jobs" data-body='{"mode":"search"}'>Search jobs</button>
+      <button data-run="fetch-jobs" data-body='{"mode":"collect"}' class="ghost">Collect Apify results</button>
+      <button data-run="fetch-jobs" data-body='{"mode":"careers"}' class="ghost">Check career pages</button>
+      <button data-run="send-outreach" data-body='{}' class="ghost">Send HR emails now</button>
+      <button data-run="daily-digest" data-body='{}' class="ghost">Send summary email</button></div>
+      <p class="small mute">Automatic: search 00:30 · Apify 02:00 · career pages 03:00 · HR emails 10:00 · summary email 21:00 (Dubai time).</p>
+      <h3>Activity</h3><table class="small">${logs.map(l=>`<tr><td class="mute">${new Date(l.at).toLocaleString("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}</td><td>${l.kind==="error"?"<span class='no'>error</span> ":""}${esc(l.message)}</td></tr>`).join("")}</table></div>
+  </div>`;
+  wireJobActions(); wireRun();
+}
+function wireRun(){ document.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => { b.disabled = true; toast("Running "+b.textContent+"…", 60000); try { const r = await callFn(b.dataset.run, JSON.parse(b.dataset.body)); toast(b.textContent+": "+JSON.stringify(r).slice(0,220), 9000); } catch(e){ toast("Failed: "+e.message, 8000);} b.disabled = false; }); }
+
+// ---------------- JOBS ----------------
+function jobTable(rows, compact){
+  if (!rows.length) return "<p class='mute'>No jobs here yet.</p>";
+  return `<div class="tbl"><table><tr><th>Score</th><th>Job</th><th>Location</th><th>Salary</th>${compact?"":"<th>Found</th><th>Source</th>"}<th></th></tr>
+  ${rows.map(j=>`<tr><td class="${scoreCls(j.score)}" title="${esc(j.score_reasons)}">${j.score}</td>
+  <td><a href="${esc(j.url)}" target="_blank" rel="noopener"><b>${esc(j.title)}</b></a><br><span class="mute">${esc(j.company)}</span>${j.easy_apply?' <span class="chip">quick apply</span>':""}${compact?"":`<div class="small mute">${esc(j.score_reasons)}</div>`}</td>
+  <td class="small">${esc(j.location)}</td><td class="small">${esc(j.salary_text||"—")}</td>
+  ${compact?"":`<td class="small mute">${fmtDate(j.found_at)}</td><td class="small"><span class="chip">${esc(j.source)}</span></td>`}
+  <td style="white-space:nowrap"><button class="sm" data-act="applied" data-id="${j.id}">Applied</button> <button class="sm ghost" data-act="shortlisted" data-id="${j.id}">★</button> <button class="sm ghost" data-act="skipped" data-id="${j.id}">✕</button></td></tr>`).join("")}</table></div>`;
+}
+function wireJobActions(){
+  document.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.id, act = b.dataset.act;
+    const { data: j } = await sb.from("jobs").select("*").eq("id", id).single();
+    await q(sb.from("jobs").update({ status: act }).eq("id", id));
+    if (act === "applied") {
+      const cv = prompt("Which CV did you use? (optional)", "") ?? "";
+      await q(sb.from("applications").insert({ company: j.company || "?", role: j.title, channel: j.source.startsWith("apify:LinkedIn")?"LinkedIn":j.source.includes("ndeed")?"Indeed":j.source==="careers"?"Company site":"Web", location: j.location, salary: j.salary_text || "Not shown", status: "Applied", cv_used: cv, job_id: j.id, notes: j.url }));
+      toast("Logged as applied ✔");
+    }
+    b.closest("tr").remove();
+  });
+}
+async function jobs(){
+  const st = new URLSearchParams(location.hash.split("?")[1]||"").get("s") || "new";
+  $("#main").innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Jobs</h2><span class="sp"></span>
+  <select id="st">${["new","shortlisted","applied","skipped"].map(s=>`<option ${s===st?"selected":""}>${s}</option>`).join("")}</select>
+  <input id="f" placeholder="Filter title / company…"><label class="small"><input type="checkbox" id="hi" checked> score ≥ 35</label></div><div id="jl"></div></div>`;
+  const load = async () => {
+    let p = sb.from("jobs").select("*").eq("status", $("#st").value).order("score",{ascending:false}).order("found_at",{ascending:false}).limit(300);
+    if ($("#hi").checked) p = p.gte("score", 35);
+    const f = $("#f").value.trim(); if (f) p = p.or(`title.ilike.%${f}%,company.ilike.%${f}%`);
+    $("#jl").innerHTML = jobTable(await q(p)); wireJobActions();
+  };
+  $("#st").onchange = $("#hi").onchange = load; $("#f").oninput = () => { clearTimeout(load._t); load._t = setTimeout(load, 300); };
+  load();
+}
+
+// ---------------- APPLICATIONS ----------------
+const APP_STATUS = ["Applied","Sent","Viewed","Replied","Interview","Offer","Rejected","No response","Withdrawn","Draft – needs OK"];
+async function applications(){
+  const rows = await q(sb.from("applications").select("*").order("applied_on",{ascending:false}).order("id",{ascending:false}).limit(1000));
+  $("#main").innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Applications (${rows.length})</h2><span class="sp"></span><input id="f" placeholder="Search…"><button id="add">+ Add application</button></div>
+  <div class="tbl"><table id="t"><tr><th>Date</th><th>Company</th><th>Role</th><th>Channel</th><th>Status</th><th>Follow-up</th><th>Notes</th></tr>
+  ${rows.map(a=>`<tr data-txt="${esc((a.company+" "+a.role+" "+a.channel+" "+a.notes).toLowerCase())}"><td class="small">${fmtDate(a.applied_on)}</td><td><b>${esc(a.company)}</b></td><td>${esc(a.role)}</td><td class="small">${esc(a.channel)}</td>
+  <td><select data-id="${a.id}">${[...new Set([a.status,...APP_STATUS])].map(s=>`<option ${s===a.status?"selected":""}>${esc(s)}</option>`).join("")}</select></td>
+  <td class="small ${a.follow_up1<=today()&&["Applied","Sent"].includes(a.status)?"no":"mute"}">${fmtDate(a.follow_up1)} / ${fmtDate(a.follow_up2)}</td><td class="small mute">${esc(a.notes)}</td></tr>`).join("")}</table></div></div>`;
+  document.querySelectorAll("select[data-id]").forEach(s => s.onchange = async () => { await q(sb.from("applications").update({ status: s.value, response_date: ["Replied","Interview","Offer","Rejected"].includes(s.value) ? today() : null }).eq("id", s.dataset.id)); toast("Saved"); });
+  $("#f").oninput = () => { const f = $("#f").value.toLowerCase(); document.querySelectorAll("#t tr[data-txt]").forEach(r => r.style.display = r.dataset.txt.includes(f) ? "" : "none"); };
+  $("#add").onclick = async () => {
+    const company = prompt("Company"); if (!company) return;
+    const role = prompt("Role") || ""; const channel = prompt("Channel (LinkedIn / Indeed / Company site / Email)", "LinkedIn") || "";
+    await q(sb.from("applications").insert({ company, role, channel, status: "Applied" })); route();
+  };
+}
+
+// ---------------- OUTREACH ----------------
+async function outreach(){
+  const [rows, tpl, em] = await Promise.all([
+    q(sb.from("outreach").select("*").order("queued_at",{ascending:false}).limit(500)),
+    q(sb.from("settings").select("value").eq("key","outreach_template").single()),
+    q(sb.from("settings").select("value").eq("key","email").single()),
+  ]);
+  const cnt = s => rows.filter(r=>r.status===s).length;
+  $("#main").innerHTML = `<div class="kpis">${["queued","sent","replied","bounced","failed"].map(s=>`<div class="kpi"><b>${cnt(s)}</b><span>${s}</span></div>`).join("")}<div class="kpi"><b>${em.value.daily_cap}</b><span>daily cap</span></div></div>
+  <div class="card"><div class="row"><h2 style="margin:0">HR emails</h2><span class="sp"></span><button id="add">+ Queue an email</button><button class="ghost" id="dry">Preview next batch</button></div>
+  <p class="small mute">Sent from your Outlook at 10:00 Dubai time, at most ${em.value.daily_cap} per day. When the queue runs low, the next uncontacted HR / company contacts are added automatically with the template from Settings. NAFFCO and excluded companies are always skipped.</p>
+  <div class="tbl"><table><tr><th>Queued</th><th>To</th><th>Company</th><th>Subject</th><th>Status</th><th></th></tr>
+  ${rows.map(o=>`<tr><td class="small">${fmtDate(o.queued_at)}</td><td>${esc(o.to_email)}</td><td>${esc(o.company)}</td><td class="small">${esc(o.subject)}</td><td><span class="chip">${o.status}</span>${o.sent_at?` <span class="small mute">${fmtDate(o.sent_at)}</span>`:""}${o.error?`<div class="small no">${esc(o.error.slice(0,120))}</div>`:""}</td>
+  <td>${o.status==="queued"||o.status==="failed"?`<button class="sm ghost" data-cancel="${o.id}">Cancel</button>`:""}${o.status==="failed"?` <button class="sm ghost" data-retry="${o.id}">Retry</button>`:""}</td></tr>`).join("")}</table></div></div>`;
+  document.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => { await q(sb.from("outreach").update({status:"cancelled"}).eq("id",b.dataset.cancel)); route(); });
+  document.querySelectorAll("[data-retry]").forEach(b => b.onclick = async () => { await q(sb.from("outreach").update({status:"queued",error:null}).eq("id",b.dataset.retry)); route(); });
+  $("#dry").onclick = async () => { try { const r = await callFn("send-outreach",{dry_run:true}); alert(`Next run would send ${r.would_send} email(s):\n\n`+(r.preview||[]).map(p=>p.to_email+" – "+p.subject).join("\n")); route(); } catch(e){ toast(e.message);} };
+  $("#add").onclick = async () => {
+    const to = prompt("Recipient email"); if (!to) return;
+    if (/naffco/i.test(to)) return toast("Blocked: NAFFCO is never contacted.");
+    const company = prompt("Company") || ""; const name = prompt("First name (blank = Hiring Team)") || "";
+    const fill = s => s.replaceAll("{Name}", name || "Hiring Team").replaceAll("{Company}", company || "your company");
+    await q(sb.from("outreach").insert({ to_email: to.trim(), company, subject: fill(tpl.value.subject), body_html: fill(tpl.value.body_html), kind: "manual" })); toast("Queued"); route();
+  };
+}
+
+// ---------------- CONTACTS ----------------
+async function contacts(){
+  $("#main").innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Contacts</h2><span class="sp"></span>
+  <select id="st"><option value="">all statuses</option>${["new","queued","emailed","replied","interview","bounced"].map(s=>`<option>${s}</option>`).join("")}<option value="li">LinkedIn</option></select>
+  <input id="f" placeholder="Search name / company / email…"><button id="add">+ Add contact</button></div><div id="cl"></div></div>`;
+  const load = async () => {
+    let p = sb.from("contacts").select("*").order("id",{ascending:false}).limit(400);
+    const st = $("#st").value; if (st==="li") p = p.like("status","linkedin%"); else if (st) p = p.eq("status", st);
+    const f = $("#f").value.trim(); if (f) p = p.or(`name.ilike.%${f}%,company.ilike.%${f}%,email.ilike.%${f}%`);
+    const rows = await q(p);
+    $("#cl").innerHTML = `<div class="tbl"><table><tr><th>Name</th><th>Company</th><th>Email / LinkedIn</th><th>Status</th><th>Last contact</th><th></th></tr>${rows.map(c=>`<tr><td>${esc(c.name)}<div class="small mute">${esc(c.title)}</div></td><td>${esc(c.company)}</td>
+    <td class="small">${esc(c.email)}${c.linkedin_url?` <a href="${esc(c.linkedin_url)}" target="_blank">profile</a>`:""}</td><td><span class="chip">${esc(c.status)}</span>${c.do_not_contact?' <span class="chip no">do not contact</span>':""}</td>
+    <td class="small mute">${fmtDate(c.last_contacted)}</td><td><button class="sm ghost" data-dnc="${c.id}" data-v="${!c.do_not_contact}">${c.do_not_contact?"Allow":"Block"}</button></td></tr>`).join("")}</table></div>`;
+    document.querySelectorAll("[data-dnc]").forEach(b => b.onclick = async () => { await q(sb.from("contacts").update({do_not_contact: b.dataset.v==="true"}).eq("id",b.dataset.dnc)); load(); });
+  };
+  $("#st").onchange = load; $("#f").oninput = () => { clearTimeout(load._t); load._t = setTimeout(load, 300); };
+  $("#add").onclick = async () => { const email = prompt("Email"); if (!email) return; const name = prompt("Name")||null; const company = prompt("Company")||null; const title = prompt("Title (e.g. HR Manager)")||null;
+    await q(sb.from("contacts").insert({ email: email.toLowerCase().trim(), name, company, title, kind: /hr|talent|recruit/i.test(title||"")?"hr":"manager", source: "manual" })); load(); };
+  load();
+}
+
+// ---------------- COMPANIES ----------------
+async function companies(){
+  const rows = await q(sb.from("companies").select("*").order("excluded",{ascending:false}).order("name"));
+  $("#main").innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Companies watched (${rows.length})</h2><span class="sp"></span><button id="add">+ Add company</button></div>
+  <p class="small mute">Career pages are checked automatically (25 per night, oldest first). Excluded companies are never emailed and their jobs are hidden.</p>
+  <div class="tbl"><table><tr><th>Company</th><th>Category</th><th>Careers page</th><th>HR email</th><th>Last checked</th><th></th></tr>
+  ${rows.map(c=>`<tr><td><b>${esc(c.name)}</b>${c.excluded?' <span class="chip no">excluded</span>':""}<div class="small mute">${esc(c.location)}</div></td><td class="small">${esc(c.category)}</td>
+  <td class="small">${c.careers_url?`<a href="${esc(c.careers_url)}" target="_blank">${esc(c.careers_url.replace(/^https?:\/\//,"").slice(0,40))}</a>`:"—"} <button class="sm ghost" data-url="${c.id}">edit</button></td><td class="small">${esc(c.hr_email)}</td><td class="small mute">${fmtDate(c.last_checked)}</td>
+  <td><button class="sm ghost" data-ex="${c.id}" data-v="${!c.excluded}">${c.excluded?"Include":"Exclude"}</button></td></tr>`).join("")}</table></div></div>`;
+  document.querySelectorAll("[data-ex]").forEach(b => b.onclick = async () => { await q(sb.from("companies").update({excluded: b.dataset.v==="true"}).eq("id",b.dataset.ex)); route(); });
+  document.querySelectorAll("[data-url]").forEach(b => b.onclick = async () => { const u = prompt("Careers page URL"); if (u!==null) { await q(sb.from("companies").update({careers_url: u||null}).eq("id",b.dataset.url)); route(); } });
+  $("#add").onclick = async () => { const name = prompt("Company name"); if (!name) return; const url = prompt("Careers page URL (optional)")||null; await q(sb.from("companies").insert({ name, careers_url: url })); route(); };
+}
+
+// ---------------- HISTORY ----------------
+async function history(){
+  const rows = await q(sb.from("daily_summaries").select("*").order("day",{ascending:false}).limit(120));
+  $("#main").innerHTML = `<div class="card"><h2>Daily summaries</h2><div class="tbl" style="max-height:none"><table><tr><th>Day</th><th>Jobs found</th><th>Strong</th><th>Applied</th><th>Emails</th><th>Replies</th></tr>
+  ${rows.map(r=>`<tr style="cursor:pointer" data-d="${r.day}"><td><b>${r.day}</b></td><td>${r.jobs_found}</td><td>${r.jobs_top}</td><td>${r.applications}</td><td>${r.emails_sent}</td><td>${r.replies}</td></tr>`).join("")}</table></div></div><div class="card md" id="det"><p class="mute">Click a day to read its summary.</p></div>`;
+  document.querySelectorAll("[data-d]").forEach(tr => tr.onclick = () => { const r = rows.find(x=>x.day===tr.dataset.d); $("#det").innerHTML = marked.parse(r.summary_md||""); });
+  if (rows[0]) $("#det").innerHTML = marked.parse(rows[0].summary_md||"");
+}
+
+// ---------------- SETTINGS ----------------
+async function settings(){
+  const sets = await q(sb.from("settings").select("*"));
+  const secrets = await q(sb.from("app_secrets").select("key,updated_at"));
+  const has = k => secrets.some(s => s.key === k);
+  const S = k => JSON.stringify(sets.find(s=>s.key===k)?.value ?? {}, null, 2);
+  const tpl = sets.find(s=>s.key==="outreach_template")?.value ?? {};
+  const em = sets.find(s=>s.key==="email")?.value ?? {};
+  const msg = new URLSearchParams(location.hash.split("?")[1]||"").get("outlook");
+  const fnBase = `${SUPABASE_URL}/functions/v1`;
+  const { data: cvs } = await sb.storage.from("cvs").list();
+  $("#main").innerHTML = `
+  ${msg?`<div class="card ${msg==="connected"?"ok":"no"}"><b>Outlook: ${esc(msg)}</b></div>`:""}
+  <div class="grid2">
+  <div class="card"><h2>Connections</h2>
+    <table class="small">
+    <tr><td>Outlook (sending + reading replies)</td><td>${has("ms_refresh_token")?"<span class='ok'>connected</span>":"<span class='no'>not connected</span>"}</td></tr>
+    <tr><td>JSearch (RapidAPI)</td><td>${has("jsearch_key")?"<span class='ok'>saved</span>":"<span class='no'>missing</span>"}</td></tr>
+    <tr><td>Apify</td><td>${has("apify_token")?"<span class='ok'>saved</span>":"<span class='no'>missing</span>"}</td></tr></table>
+    <h3>API keys</h3>
+    <div class="row"><input id="k_js" placeholder="JSearch X-RapidAPI-Key" style="flex:1"><button data-save="jsearch_key" data-in="k_js">Save</button></div>
+    <div class="row"><input id="k_ap" placeholder="Apify API token" style="flex:1"><button data-save="apify_token" data-in="k_ap">Save</button></div>
+    <h3>Outlook</h3>
+    <ol class="small"><li>Open <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank">Microsoft app registrations</a> → New registration. Name: <i>Job Hunt</i>. Account type: <b>Personal Microsoft accounts only</b>. Redirect URI: <b>Web</b> → <code>${fnBase}/ms-oauth</code></li>
+    <li>Copy the <b>Application (client) ID</b> below. Then Certificates &amp; secrets → New client secret → copy the <b>Value</b> below.</li>
+    <li>Click <b>Connect Outlook</b> and sign in with shakeel.abdulla@hotmail.com.</li></ol>
+    <div class="row"><input id="k_ci" placeholder="Application (client) ID" style="flex:1"><button data-save="ms_client_id" data-in="k_ci">Save</button></div>
+    <div class="row"><input id="k_cs" placeholder="Client secret value" style="flex:1"><button data-save="ms_client_secret" data-in="k_cs">Save</button></div>
+    <button id="conn" ${has("ms_client_id")?"":"disabled"}>Connect Outlook</button>
+  </div>
+  <div class="card"><h2>CV attached to HR emails</h2>
+    <p class="small">Current: ${(cvs||[]).map(f=>`<span class="chip">${esc(f.name)}</span>`).join(" ")||"<span class='no'>none uploaded</span>"}</p>
+    <div class="row"><input type="file" id="cvf" accept="application/pdf"><button id="cvu">Upload as general.pdf</button></div>
+    <h3>Import your Excel tracker</h3>
+    <p class="small mute">Loads Tracker, UAE Network Contacts, Bulk Outreach, LinkedIn Connects and Top100 sheets. Safe to run again: duplicates are skipped.</p>
+    <div class="row"><input type="file" id="xf" accept=".xlsx"><button id="xi">Import</button></div><div id="xlog" class="small mute"></div>
+    <h3>Email limits</h3>
+    <div class="row">Daily cap <input id="cap" type="number" min="0" max="50" value="${em.daily_cap ?? 20}" style="width:80px"> Summary to <input id="dto" value="${esc(em.digest_to ?? OWNER)}" style="flex:1"><button id="savecap">Save</button></div>
+  </div></div>
+  <div class="card"><h2>HR email template</h2><p class="small mute">Use {Name} and {Company}.</p>
+    <input id="tsub" style="width:100%;margin-bottom:8px" value="${esc(tpl.subject)}"><textarea id="tbody" style="min-height:180px">${esc(tpl.body_html)}</textarea>
+    <div class="row" style="margin-top:8px"><button id="tsave">Save template</button></div></div>
+  <div class="grid2">
+    <div class="card"><h2>Search rules</h2><textarea id="j_search" style="min-height:300px">${esc(S("search"))}</textarea><button data-json="search">Save</button></div>
+    <div class="card"><h2>Scoring words</h2><textarea id="j_scoring" style="min-height:140px">${esc(S("scoring"))}</textarea><button data-json="scoring">Save</button>
+    <h2 style="margin-top:16px">Apify scrapers</h2><textarea id="j_apify" style="min-height:120px">${esc(S("apify"))}</textarea><button data-json="apify">Save</button></div>
+  </div>
+  <div class="card"><h2>Your standard answers</h2><textarea id="j_profile" style="min-height:200px">${esc(S("profile"))}</textarea><button data-json="profile">Save</button></div>`;
+
+  document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => { const v = $("#"+b.dataset.in).value.trim(); if (!v) return; await q(sb.from("app_secrets").upsert({ key: b.dataset.save, value: v, updated_at: new Date().toISOString() })); toast("Saved"); route(); });
+  document.querySelectorAll("[data-json]").forEach(b => b.onclick = async () => { try { const v = JSON.parse($("#j_"+b.dataset.json).value); await q(sb.from("settings").upsert({ key: b.dataset.json, value: v, updated_at: new Date().toISOString() })); toast("Saved"); } catch(e){ toast("Invalid JSON: "+e.message); } });
+  $("#tsave").onclick = async () => { await q(sb.from("settings").upsert({ key: "outreach_template", value: { subject: $("#tsub").value, body_html: $("#tbody").value } })); toast("Template saved"); };
+  $("#savecap").onclick = async () => { await q(sb.from("settings").upsert({ key: "email", value: { ...em, daily_cap: Math.min(50, +$("#cap").value), digest_to: $("#dto").value } })); toast("Saved"); };
+  $("#conn").onclick = async () => {
+    const { data: ci } = await sb.from("app_secrets").select("value").eq("key","ms_client_id").single();
+    const state = crypto.randomUUID();
+    await q(sb.from("app_secrets").upsert({ key: "ms_oauth_state", value: state }));
+    await q(sb.from("settings").upsert({ key: "site", value: { url: location.origin + location.pathname } }));
+    location.href = `https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=${encodeURIComponent(ci.value)}&response_type=code&redirect_uri=${encodeURIComponent(fnBase+"/ms-oauth")}&response_mode=query&scope=${encodeURIComponent("offline_access Mail.Send Mail.Read User.Read")}&state=${state}`;
+  };
+  $("#cvu").onclick = async () => { const f = $("#cvf").files[0]; if (!f) return; const { error } = await sb.storage.from("cvs").upload("general.pdf", f, { upsert: true, contentType: "application/pdf" }); toast(error ? error.message : "CV uploaded"); route(); };
+  $("#xi").onclick = () => importXlsx($("#xf").files[0]);
+}
+
+// ---------------- XLSX IMPORT ----------------
+async function importXlsx(file){
+  if (!file) return toast("Choose the tracker .xlsx first");
+  const L = m => { $("#xlog").innerHTML += esc(m) + "<br>"; };
+  const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+  const sheet = (n, hdr) => wb.Sheets[n] ? XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }).slice(hdr) : [];
+  const d = v => v instanceof Date ? new Date(v.getTime() - v.getTimezoneOffset()*6e4).toISOString().slice(0,10) : null;
+  const s = v => v == null || v === "" ? null : String(v).trim();
+  const chunks = async (table, rows, opts) => { let n = 0; for (let i = 0; i < rows.length; i += 200) { const { error, data } = await sb.from(table).upsert(rows.slice(i, i+200), opts).select("id"); if (error) { L(table+": "+error.message); } else n += data.length; } return n; };
+  // applications – skip ones already present (same date+company+role)
+  const existing = new Set((await q(sb.from("applications").select("applied_on,company,role"))).map(a => a.applied_on+"|"+a.company+"|"+a.role));
+  const apps = sheet("Tracker", 1).filter(r => r[2]).map(r => ({ applied_on: d(r[1]) || today(), company: s(r[2]), role: s(r[3]), channel: s(r[4]), contact: s(r[5]), email: s(r[6]), location: s(r[7]), salary: s(r[8]), status: s(r[9]) || "Applied", response_date: d(r[13]), notes: s(r[14]) }))
+    .filter(a => !existing.has(a.applied_on+"|"+a.company+"|"+a.role));
+  if (apps.length) { const { error } = await sb.from("applications").insert(apps); L(error ? "applications: "+error.message : `applications: ${apps.length} added`); } else L("applications: nothing new");
+  // contacts
+  const C = new Map();
+  const add = c => { const e = (c.email||"").toLowerCase().trim(); if (!e || !e.includes("@") || C.has(e)) return; c.email = e; if (/naffco/i.test(e+" "+(c.company||""))) c.do_not_contact = true; C.set(e, c); };
+  sheet("UAE Network Contacts", 1).forEach(r => { if (!r[7]) return; const emailed = /^email/i.test(s(r[12])||""); add({ company: s(r[2]), name: s(r[1]), title: s(r[3]), email: s(r[7]), phone: s(r[8]), linkedin_url: s(r[10]), kind: /hr|hiring/i.test(s(r[5])||"")?"hr":"manager", status: emailed?"emailed":"new", source: "Network list", notes: s(r[13]), last_contacted: emailed ? "2026-12-07" : null }); });
+  sheet("Bulk Outreach", 1).forEach(r => { if (!r[2]) return; const st = (s(r[7])||"").toLowerCase(); add({ company: s(r[1]), email: s(r[2]), phone: s(r[4]), kind: "company", status: st==="sent"?"emailed":st==="bounced"?"bounced":"new", do_not_contact: st==="bounced", source: "Bulk directory", notes: [s(r[5]), s(r[9])].filter(Boolean).join(" | "), last_contacted: st==="sent" ? d(r[8]) : null }); });
+  const cRows = [...C.values()];
+  const { data: haveC } = await sb.from("contacts").select("email").not("email","is",null);
+  const have = new Set((haveC||[]).map(x => x.email.toLowerCase()));
+  const newC = cRows.filter(c => !have.has(c.email));
+  for (let i = 0; i < newC.length; i += 200) { const { error } = await sb.from("contacts").insert(newC.slice(i, i+200)); if (error) L("contacts: "+error.message); }
+  L(`contacts with email: ${newC.length} added`);
+  const li = sheet("LinkedIn Connects", 4).filter(r => r[3]).map(r => ({ company: s(r[2]), name: s(r[3]), title: s(r[4]), linkedin_url: s(r[6]), kind: r[5]==="HR"?"hr":"manager", status: "linkedin_"+(s(r[7])||"invited").toLowerCase(), source: "LinkedIn", last_contacted: d(r[1]) }));
+  const { data: haveLi } = await sb.from("contacts").select("linkedin_url").not("linkedin_url","is",null);
+  const hl = new Set((haveLi||[]).map(x => x.linkedin_url));
+  const newLi = li.filter(x => !hl.has(x.linkedin_url));
+  if (newLi.length) { const { error } = await sb.from("contacts").insert(newLi); L(error ? "linkedin: "+error.message : `LinkedIn contacts: ${newLi.length} added`); }
+  // companies
+  const comps = [];
+  for (const [n, cat] of [["Top100 Manufacturing","Manufacturing"],["Top100 Services","Services"]]) sheet(n, 4).forEach(r => { if (!r[1]) return; const w = s(r[5]); comps.push({ name: s(r[1]), domain: w, careers_url: w ? (w.startsWith("http") ? w : "https://"+w) : null, category: cat+" – "+(s(r[2])||""), location: s(r[3]), hr_email: s(r[9]), phone: s(r[10]), notes: s(r[4]) }); });
+  const uniq = [...new Map(comps.map(c => [c.name, c])).values()];
+  L(`companies: ${await chunks("companies", uniq, { onConflict: "name", ignoreDuplicates: true })} added`);
+  await sb.from("companies").upsert([{ name: "NAFFCO", excluded: true, notes: "Current employer – never contact" }, { name: "Quad Dream", excluded: true }], { onConflict: "name" });
+  await sb.from("activity_log").insert({ kind: "import", message: `Imported ${file.name}` });
+  L("Done ✔"); toast("Import finished");
+}
+
+boot();
+</script>
+</body>
+</html>
